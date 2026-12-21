@@ -111,8 +111,11 @@ with tab_demo:
              f"**{window} ölçümü** özetleyip aşınmayı tahmin eder ve gerçek değerle karşılaştırır.")
     exps = sorted(demo[C.GROUP].unique())
     exp = st.selectbox(
-        "Takım (deney)", exps,
-        format_func=lambda g: f"{g.split('_', 1)[1]}  ({C.MATERIAL_LABELS.get(g.split('_')[0], '')})",
+        "Takım (deney)",
+        exps,
+        format_func=lambda g: (
+            f"{g} ({C.MATERIAL_LABELS.get(g.split('_', 1)[0], C.MATERIAL_LABELS.get(g, ''))})"
+        ),
     )
     series, pred = demo_predictions(model, demo, exp, feature_set, model_key, window)
     n = len(series)

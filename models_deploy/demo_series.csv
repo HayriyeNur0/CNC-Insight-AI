@@ -1,4 +1,4 @@
-force_z,vibration_x,vibration_y,dataset_tag,timestamp
+force_z,vibration_x,vibration_y,group,timestamp
 -1.084,0.018,0.031,phm2010,2e-05
 1.425,-0.076,-0.062,phm2010,0.50002
 0.184,-0.049,-0.09,phm2010,1.00002

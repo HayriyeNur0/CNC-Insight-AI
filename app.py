@@ -1,4 +1,5 @@
-"""ToolWear AI: Streamlit arayüzü.  Çalıştırma:  streamlit run app.py"""
+
+"""ToolWear AI - CNC takım aşınma takip uygulaması."""
 from __future__ import annotations
 
 import numpy as np
@@ -9,253 +10,470 @@ from toolwear import config as C
 from toolwear.data import add_material_feature, add_window_features
 from toolwear.predict import STATUS, load_artifacts, predict_wear, wear_status
 
-st.set_page_config(page_title="CNC Insight AI", page_icon="🛠️", layout="centered")
+
+# --------------------------------------------------
+# Sayfa
+# --------------------------------------------------
+
+st.set_page_config(
+    page_title="CNC Insight AI",
+    page_icon="🛠️",
+    layout="centered",
+)
+
 st.markdown(
     """
     <style>
-    .block-container {padding-top: 1.4rem; padding-bottom: 3rem; max-width: 720px;}
-    h1 {font-size: 1.7rem !important; margin-bottom: 0.2rem;}
+    .block-container {
+        max-width: 800px;
+        padding-top: 1.5rem;
+    }
     </style>
     """,
     unsafe_allow_html=True,
 )
 
 
+# --------------------------------------------------
+# Model ve yardımcı fonksiyonlar
+# --------------------------------------------------
+
 @st.cache_resource(show_spinner="Modeller yükleniyor...")
 def get_artifacts():
     return load_artifacts(C.ROOT / "models_deploy")
 
 
-def result_card(wear_um: float, status: str, title: str = "Tahmini aşınma"):
-    s = STATUS[status]
+def run_series(model, series, feature_set, window):
+    """Sensör serisinden pencere özellikleri üretip tahmin yapar."""
+    data = series.reset_index(drop=True).copy()
+
+    data = add_window_features(
+        data,
+        window,
+        group_col=None,
+    )
+
+    data = add_material_feature(data)
+
+    features = C.FEATURE_SETS[feature_set]
+    valid = data[features].notna().all(axis=1)
+
+    predictions = pd.Series(
+        np.nan,
+        index=data.index,
+        dtype=float,
+    )
+
+    if valid.any():
+        predictions.loc[valid] = predict_wear(
+            model,
+            data.loc[valid, features].astype(float),
+        )
+
+    return data, predictions
+
+
+def show_result(value, watch_um, replace_um):
+    """Seçilen ölçümün tahmin sonucunu gösterir."""
+    status = wear_status(value, watch_um, replace_um)
+    info = STATUS[status]
+
     st.markdown(
         f"""
-        <div style="border-left:6px solid {s['color']};background:{s['bg']};
-                    padding:1rem 1.2rem;border-radius:6px;margin:0.6rem 0">
-          <div style="font-size:0.95rem;color:#44525B">{title}</div>
-          <div style="font-size:2.4rem;font-weight:700;line-height:1.1;color:#1B262C">
-            {wear_um:,.0f} µm</div>
-          <div style="margin-top:0.4rem;font-weight:600;color:{s['color']}">{s['label']}</div>
-          <div style="color:#44525B">{s['msg']}</div>
+        <div style="
+            background:{info['bg']};
+            border-left:6px solid {info['color']};
+            border-radius:7px;
+            padding:18px;
+            margin:10px 0;
+        ">
+            <div style="color:#44525B;font-size:14px">
+                Tahmini takım aşınması
+            </div>
+            <div style="
+                font-size:34px;
+                font-weight:700;
+                color:#1B262C;
+                margin:5px 0;
+            ">
+                {value:.2f} µm
+            </div>
+            <div style="
+                color:{info['color']};
+                font-weight:700;
+            ">
+                {info['label']}
+            </div>
+            <div style="color:#44525B;font-size:13px">
+                {info['msg']}
+            </div>
         </div>
         """,
         unsafe_allow_html=True,
     )
 
 
-def run_series(model, series: pd.DataFrame, feature_set: str, window: int):
-    """Bir ölçüm serisi için her satırın pencere özetini çıkarır ve aşınmayı tahmin eder."""
-    w = add_window_features(series.reset_index(drop=True), window, group_col=None)
-    w = add_material_feature(w)
-    ok = w[C.WINDOW_COLS].notna().all(axis=1)
-    pred = pd.Series(np.nan, index=w.index, dtype=float)
-    if ok.any():
-        pred[ok] = predict_wear(model, w.loc[ok, C.FEATURE_SETS[feature_set]].astype(float))
-    return w, pred
+def show_prediction_chart(predictions, series):
+    """Tahmin grafiğini gösterir."""
+    valid = predictions.notna()
+
+    if not valid.any():
+        st.warning("Grafik için tahmin bulunamadı.")
+        return
+
+    if C.TIME_COL in series.columns:
+        x_values = series.loc[valid, C.TIME_COL].to_numpy()
+        x_label = "Süre (sn)"
+    else:
+        x_values = np.arange(1, int(valid.sum()) + 1)
+        x_label = "Ölçüm sırası"
+
+    chart = pd.DataFrame(
+        {
+            "Tahmini aşınma (µm)": predictions.loc[valid].to_numpy()
+        },
+        index=x_values,
+    )
+
+    chart.index.name = x_label
+    st.line_chart(chart)
 
 
-@st.cache_data(show_spinner=False)
-def demo_predictions(_model, _demo, exp: str, feature_set: str, model_key: str, window: int):
-    series = _demo[_demo[C.GROUP] == exp].sort_values(C.TIME_COL).reset_index(drop=True)
-    w, pred = run_series(_model, series, feature_set, window)
-    return series, pred
+def show_measurement_selector(predictions, series, watch_um, replace_um):
+    """Kullanıcının tahmin edilecek ölçüm noktasını seçmesini sağlar."""
+    valid_indices = predictions.dropna().index.tolist()
 
+    if not valid_indices:
+        st.warning("Tahmin üretilemedi.")
+        return
+
+    selected_number = st.slider(
+        "Ölçüm noktası",
+        min_value=0,
+        max_value=len(valid_indices) - 1,
+        value=len(valid_indices) - 1,
+        format="%d",
+    )
+
+    selected_index = valid_indices[selected_number]
+    selected_value = float(predictions.loc[selected_index])
+
+    st.caption(
+        f"Seçilen ölçüm: {selected_index + 1}. satır"
+    )
+
+    show_result(
+        selected_value,
+        watch_um,
+        replace_um,
+    )
+
+    st.subheader("Aşınma grafiği")
+    show_prediction_chart(predictions, series)
+
+
+# --------------------------------------------------
+# Uygulamayı başlat
+# --------------------------------------------------
+
+st.title("CNC Insight AI")
+st.caption("CNC kesici takım aşınma takip sistemi.")
 
 art = get_artifacts()
-st.title("CNC Insight AI")
-st.caption("Kuvvet ve titreşim ölçümlerinden CNC kesici takımın aşınmasını tahmin eder.")
 
 if art is None:
-    st.error("Eğitilmiş model bulunamadı.")
-    st.markdown("Önce modelleri eğitin:\n\n```\npython -m toolwear.train --data data/uniwear.csv\n```")
+    st.error("Eğitilmiş modeller bulunamadı.")
     st.stop()
 
 meta, models, demo = art
-window = int(meta["window"])
-materials = meta.get("materials") or list(C.MATERIAL_LABELS)
-n_exp = len(meta["experiments"])
-mat_names = ", ".join(C.MATERIAL_LABELS.get(m, m) for m in materials)
 
-# ---------------- Ayarlar ----------------
-with st.expander("Ayarlar", expanded=False):
+window = int(meta["window"])
+
+# --------------------------------------------------
+# Ayarlar
+# --------------------------------------------------
+
+available_models = [
+    key for key in C.MODEL_NAMES
+    if ("window", key) in models
+]
+
+if not available_models:
+    st.error("Kullanılabilir model bulunamadı.")
+    st.stop()
+
+best_model = meta.get("best_model", {}).get("model")
+
+default_index = (
+    available_models.index(best_model)
+    if best_model in available_models
+    else 0
+)
+
+with st.expander("Model ve eşik ayarları"):
+
     model_key = st.selectbox(
-        "Model", list(C.MODEL_NAMES), format_func=C.MODEL_NAMES.get,
-        index=list(C.MODEL_NAMES).index(meta["best_model"]["model"]),
+        "Model",
+        available_models,
+        index=default_index,
+        format_func=C.MODEL_NAMES.get,
     )
+
     use_time = st.checkbox(
-        "Kesme süresini de kullan", value=False,
+        "Kesme süresini kullan",
+        value=False,
         disabled=("window_time", model_key) not in models,
-        help="Süre girilirse tahmin kolaylaşır; sensörlerin katkısını görmek için kapalı tutun.",
     )
-    c1, c2 = st.columns(2)
-    watch_um = c1.number_input("'İzle' eşiği (µm)", min_value=1.0,
-                               value=float(meta["default_watch_um"]), step=5.0)
-    replace_um = c2.number_input("'Değiştir' eşiği (µm)", min_value=1.0,
-                                 value=float(meta["default_replace_um"]), step=5.0)
-    if replace_um <= watch_um:
-        st.warning("'Değiştir' eşiği 'İzle' eşiğinden büyük olmalı.")
+
+    col1, col2 = st.columns(2)
+
+    watch_um = col1.number_input(
+        "İzle eşiği (µm)",
+        min_value=1.0,
+        value=float(meta.get("default_watch_um", 100)),
+        step=5.0,
+    )
+
+    replace_um = col2.number_input(
+        "Değiştir eşiği (µm)",
+        min_value=1.0,
+        value=float(meta.get("default_replace_um", 150)),
+        step=5.0,
+    )
+
+if replace_um <= watch_um:
+    st.error("Değiştir eşiği, İzle eşiğinden büyük olmalıdır.")
+    st.stop()
 
 feature_set = "window_time" if use_time else "window"
 model = models.get((feature_set, model_key))
+
 if model is None:
-    st.error("Seçilen model dosyası bulunamadı. Eğitimi yeniden çalıştırın.")
+    st.error("Seçilen model bulunamadı.")
     st.stop()
 
-tab_demo, tab_csv, tab_perf, tab_about = st.tabs(
-    ["Canlı izleme demosu", "Kendi ölçümlerini yükle", "Model başarısı", "Hakkında"]
+
+# --------------------------------------------------
+# İki ana sekme
+# --------------------------------------------------
+
+tab_live, tab_csv = st.tabs(
+    [
+        "Canlı izleme",
+        "CSV yükle",
+    ]
 )
 
-# ---------------- Sekme 1: demo ----------------
-with tab_demo:
-    st.write("Bir takım seçin ve kesme anını kaydırın. Uygulama o ana kadarki son "
-             f"**{window} ölçümü** özetleyip aşınmayı tahmin eder ve gerçek değerle karşılaştırır.")
-    exps = sorted(demo[C.GROUP].unique())
-    exp = st.selectbox(
-        "Takım (deney)",
-        exps,
-        format_func=lambda g: (
-            f"{g} ({C.MATERIAL_LABELS.get(g.split('_', 1)[0], C.MATERIAL_LABELS.get(g, ''))})"
-        ),
-    )
-    series, pred = demo_predictions(model, demo, exp, feature_set, model_key, window)
-    n = len(series)
-    pos = st.slider("Kesme anı (ölçüm sırası)", min_value=window - 1, max_value=n - 1,
-                    value=min(n - 1, max(window - 1, n // 2)), step=5)
-    t_now = float(series.loc[pos, C.TIME_COL])
-    true_now = float(series.loc[pos, C.TARGET])
-    pred_now = float(pred.iloc[pos])
-    st.caption(f"Kesme süresi: {t_now:,.0f} sn")
 
-    result_card(pred_now, wear_status(pred_now, watch_um, replace_um))
-    st.progress(min(pred_now / replace_um, 1.0),
-                text=f"Değiştirme eşiğinin %{min(pred_now / replace_um, 9.99) * 100:.0f}'ine ulaşıldı")
-    st.info(f"Bu andaki gerçek aşınma: {true_now:,.0f} µm  (tahmin farkı: {pred_now - true_now:+,.0f} µm)")
+# --------------------------------------------------
+# Sekme 1: Canlı izleme
+# --------------------------------------------------
 
-    chart = pd.DataFrame({
-        "Tahmin (µm)": pred.to_numpy(),
-        "Gerçek (µm)": series[C.TARGET].to_numpy(),
-    }, index=series[C.TIME_COL].to_numpy())
-    chart.index.name = "Süre (sn)"
-    st.line_chart(chart)
-    st.caption("Not: Bu takım modelin eğitim verisinin içindedir, bu yüzden eğri gerçekte olduğundan "
-               "iyi görünebilir. Dürüst başarı ölçümü 'Model başarısı' sekmesindedir.")
+with tab_live:
 
-# ---------------- Sekme 2: kendi ölçümleri ----------------
-with tab_csv:
-    st.write(
-        f"Makineden aldığınız **son ölçümleri** CSV olarak yükleyin (en az **{window} satır**, "
-        "zaman sırasıyla). Gerekli sütunlar: "
-        + ", ".join(f"`{c}`" for c in C.SENSOR_COLS) + "."
-    )
-    st.caption("İsteğe bağlı: `timestamp` (saniye; 'süre' ayarı açıksa zorunlu), `dataset_tag` "
-               "(nuaa veya phm2010), `tool_wear` (gerçek değer, mm).")
-    if not demo.empty:
-        ex = demo[demo[C.GROUP] == sorted(demo[C.GROUP].unique())[0]].head(max(window + 200, 400))
-        st.download_button("Örnek CSV indir",
-                           ex[C.SENSOR_COLS + [C.MATERIAL_COL, C.TIME_COL]].to_csv(index=False).encode("utf-8"),
-                           file_name="ornek_olcumler.csv", mime="text/csv")
-    st.caption(f"Model şu malzeme(ler) ile eğitildi: {mat_names}. Başka malzemede tahmin güvenilir değildir.")
-    material = st.selectbox("Kesilen malzeme (CSV'de dataset_tag yoksa kullanılır)",
-                            materials, format_func=lambda m: C.MATERIAL_LABELS.get(m, m), key="upl_mat")
-
-    up = st.file_uploader("CSV dosyası", type="csv")
-    if up is not None:
-        try:
-            raw = pd.read_csv(up)
-            raw.columns = [str(c).strip() for c in raw.columns]
-            missing = [c for c in C.SENSOR_COLS if c not in raw.columns]
-            if missing:
-                st.error("Eksik sütunlar: " + ", ".join(missing))
-            elif use_time and C.TIME_COL not in raw.columns:
-                st.error("Ayarlarda 'kesme süresi' açık ama CSV'de `timestamp` yok.")
-            else:
-                had_time = C.TIME_COL in raw.columns
-                num = C.SENSOR_COLS + ([C.TIME_COL] if had_time else [])
-                for c in num:
-                    raw[c] = pd.to_numeric(raw[c], errors="coerce")
-                raw = raw.dropna(subset=num).reset_index(drop=True)
-                if C.MATERIAL_COL not in raw.columns:
-                    raw[C.MATERIAL_COL] = material
-                elif not set(raw[C.MATERIAL_COL].astype(str).str.lower()) <= set(materials):
-                    st.warning(f"CSV'deki malzeme, modelin eğitildiği malzemeden ({mat_names}) farklı; "
-                               "tahmin güvenilir olmayabilir.")
-                if not had_time:
-                    raw[C.TIME_COL] = np.arange(len(raw)) * 0.5   # ~2 Hz varsayımı
-                if len(raw) < window:
-                    st.error(f"En az {window} geçerli satır gerekli; dosyada {len(raw)} var.")
-                else:
-                    w, pred = run_series(model, raw, feature_set, window)
-                    res = raw.copy()
-                    res["tahmini_asinma_um"] = pred.to_numpy()
-                    res["durum"] = [STATUS[wear_status(v, watch_um, replace_um)]["label"]
-                                    if not np.isnan(v) else "" for v in pred]
-                    last = float(pred.dropna().iloc[-1])
-                    result_card(last, wear_status(last, watch_um, replace_um), "Son ölçüme göre tahmini aşınma")
-                    st.caption(f"{int(pred.notna().sum()):,} satır için tahmin üretildi "
-                               f"(ilk {window - 1} satırda pencere dolmadığı için tahmin yok).")
-                    chart = pd.DataFrame({"Tahmin (µm)": pred.to_numpy()}, index=res[C.TIME_COL].to_numpy())
-                    if C.TARGET_RAW in res.columns:
-                        tu = pd.to_numeric(res[C.TARGET_RAW], errors="coerce")
-                        tu = tu * 1000 if tu.max() <= 5 else tu
-                        chart["Gerçek (µm)"] = tu.to_numpy()
-                        mae = (pred - tu).abs().mean()
-                        st.caption(f"Gerçek değer sütunu bulundu. Ortalama mutlak hata: {mae:,.1f} µm")
-                    chart.index.name = "Süre (sn)"
-                    st.line_chart(chart)
-                    st.dataframe(res.tail(200), use_container_width=True)
-                    st.download_button("Tahminleri indir (CSV)", res.to_csv(index=False).encode("utf-8"),
-                                       file_name="tahminler.csv", mime="text/csv")
-        except Exception as e:
-            st.error(f"Dosya okunamadı: {e}")
-
-# ---------------- Sekme 3: başarı ----------------
-with tab_perf:
-    st.write("Test takımları eğitimde hiç görülmeden değerlendirildi: her seferinde bir takım "
-             f"dışarıda bırakıldı (*leave-one-experiment-out*, {n_exp} takım).")
-    if meta["cv"]:
-        cv = pd.DataFrame(meta["cv"])
-        cv["Özellikler"] = cv["feature_set"].map(C.FEATURE_SET_NAMES)
-        cv["Model"] = cv["model"].map(C.MODEL_NAMES)
-        show = cv[["Özellikler", "Model", "MAE", "RMSE", "R2"]].rename(
-            columns={"MAE": "MAE (µm)", "RMSE": "RMSE (µm)", "R2": "R²"})
-        st.dataframe(show.round(3), use_container_width=True, hide_index=True)
-        st.caption("MAE: ortalama mutlak hata. RMSE: büyük hataları daha çok cezalandırır. "
-                   "R²: 1'e ne kadar yakınsa o kadar iyi; 0 civarı 'ortalamayı tahmin etmekten farksız' demektir. "
-                   "'Tek ölçüm' satırı, pencere özetlerinin neden gerekli olduğunu gösteren karşılaştırmadır.")
+    if demo.empty:
+        st.warning("Demo verisi bulunamadı.")
+    elif len(demo) < window:
+        st.warning(
+            f"Demo için en az {window} ölçüm gereklidir."
+        )
     else:
-        st.info("Çapraz doğrulama sonucu yok (eğitim --skip-cv ile çalıştırılmış).")
-    for fname, title in [("pred_vs_actual.png", "Tahmin ve gerçek değer"),
-                         ("wear_curves.png", "Takım bazında aşınma eğrileri"),
-                         ("metrics_bar.png", "Metrik karşılaştırması"),
-                         ("feature_importance.png", "Özellik önemleri")]:
-        p = C.REPORTS_DIR / fname
-        if p.exists():
-            st.subheader(title)
-            st.image(str(p))
+        series = demo.sort_values(
+            C.TIME_COL
+        ).reset_index(drop=True)
 
-# ---------------- Sekme 4: hakkında ----------------
-with tab_about:
-    st.markdown(
-        f"""
-**Amaç:** Operatör, takımı sökmeden kuvvet ve titreşim ölçümlerinden aşınmayı tahmin eder
-ve takımı ne zaman değiştireceğine karar verir.
+        _, predictions = run_series(
+            model,
+            series,
+            feature_set,
+            window,
+        )
 
-**Girdi:** Makineden alınan son {window} ölçüm (`force_z`, `vibration_x`, `vibration_y`) ve kesilen malzeme.
-Tek bir ölçüm çok gürültülü olduğu için model, son {window} ölçümün ortalama, standart sapma, RMS ve
-maksimum mutlak değerini kullanır.
+        show_measurement_selector(
+            predictions,
+            series,
+            watch_um,
+            replace_um,
+        )
 
-**Veri:** Uniwear veri setinden {mat_names} deneyleri,
-{meta['n_rows']:,} satır, {n_exp} takım. Kaynak:
-[katulu-io/uniwear-dataset](https://github.com/katulu-io/uniwear-dataset), lisans CC BY 4.0.
+        st.caption(
+            "Bu ekranda örnek sensör verileri kullanılmaktadır."
+        )
 
-**Modeller:** Random Forest ve Gradient Boosting regresyonu (scikit-learn).
 
-**Sınırlar:**
-- Sadece {mat_names} ve {n_exp} takımla eğitildi; başka makine, takım veya malzemede güvenilir olmayabilir.
-- Aynı yöntem titanyum takımlarında (9 deney) denendi ve takım bazlı doğrulamada başarısız oldu (R² < 0); bu yüzden titanyum kapsam dışı bırakıldı.
-- Veride yalnızca 3 sensör var (tek eksen kuvvet, iki eksen titreşim).
-- Girilen değerler veri setiyle aynı ölçekte olmalı.
-- Durum eşikleri ('İzle', 'Değiştir') genel bir öneridir, atölyenin kuralının yerini tutmaz.
-- Eğitim tarihi: {meta['created']}
-"""
+# --------------------------------------------------
+# Sekme 2: CSV yükleme
+# --------------------------------------------------
+
+with tab_csv:
+
+    st.write(
+        f"Sensör verilerinizi CSV olarak yükleyin. "
+        f"En az {window} ölçüm gereklidir."
     )
+
+    default_material = st.selectbox(
+        "Malzeme",
+        list(C.MATERIAL_LABELS.keys()),
+        format_func=lambda x: C.MATERIAL_LABELS[x],
+    )
+
+    uploaded_file = st.file_uploader(
+        "CSV dosyası seçin",
+        type=["csv"],
+    )
+
+    if not demo.empty:
+        sample = demo.head(max(window + 200, 400)).copy()
+
+        sample_csv = sample[
+            C.SENSOR_COLS + [C.TIME_COL]
+        ].copy()
+
+        sample_csv[C.MATERIAL_COL] = default_material
+
+        sample_csv = sample_csv[
+            C.SENSOR_COLS + [C.MATERIAL_COL, C.TIME_COL]
+        ]
+
+        st.download_button(
+            "Örnek CSV indir",
+            data=sample_csv.to_csv(index=False).encode("utf-8"),
+            file_name="ornek_olcumler.csv",
+            mime="text/csv",
+        )
+
+    if uploaded_file is not None:
+
+        try:
+            uploaded = pd.read_csv(uploaded_file)
+            uploaded.columns = [
+                str(c).strip() for c in uploaded.columns
+            ]
+
+            missing = [
+                c for c in C.SENSOR_COLS
+                if c not in uploaded.columns
+            ]
+
+            if missing:
+                st.error(
+                    "Eksik sütunlar: " + ", ".join(missing)
+                )
+
+            elif len(uploaded) < window:
+                st.error(
+                    f"CSV dosyasında en az {window} satır olmalıdır."
+                )
+
+            elif use_time and C.TIME_COL not in uploaded.columns:
+                st.error(
+                    "Kesme süresi modeli için timestamp sütunu gereklidir."
+                )
+
+            else:
+                sensor_data = uploaded.copy()
+
+                for col in C.SENSOR_COLS:
+                    sensor_data[col] = pd.to_numeric(
+                        sensor_data[col],
+                        errors="coerce",
+                    )
+
+                if sensor_data[C.SENSOR_COLS].isna().any().any():
+                    st.error(
+                        "Sensör sütunlarında geçersiz veya boş değer var."
+                    )
+
+                else:
+                    if C.TIME_COL in sensor_data.columns:
+                        sensor_data[C.TIME_COL] = pd.to_numeric(
+                            sensor_data[C.TIME_COL],
+                            errors="coerce",
+                        )
+
+                        if sensor_data[C.TIME_COL].isna().any():
+                            st.error("Timestamp değerlerini kontrol edin.")
+                            st.stop()
+
+                        sensor_data = sensor_data.sort_values(
+                            C.TIME_COL
+                        ).reset_index(drop=True)
+
+                    else:
+                        sensor_data = sensor_data.reset_index(drop=True)
+
+                    if C.MATERIAL_COL not in sensor_data.columns:
+                        sensor_data[C.MATERIAL_COL] = default_material
+
+                    tags = (
+                        sensor_data[C.MATERIAL_COL]
+                        .astype(str)
+                        .str.strip()
+                        .str.lower()
+                    )
+
+                    if not tags.isin({"nuaa", "phm2010"}).all():
+                        st.error(
+                            "Malzeme bilgisi nuaa veya phm2010 olmalıdır."
+                        )
+                        st.stop()
+
+                    if tags.nunique() > 1:
+                        st.error(
+                            "Tek CSV dosyasında tek bir malzeme kullanılmalıdır."
+                        )
+                        st.stop()
+
+                    sensor_data[C.MATERIAL_COL] = tags
+
+                    with st.spinner("Tahminler hesaplanıyor..."):
+                        _, predictions = run_series(
+                            model,
+                            sensor_data,
+                            feature_set,
+                            window,
+                        )
+
+                    if predictions.notna().sum() == 0:
+                        st.error("Tahmin üretilemedi.")
+
+                    else:
+                        st.success(
+                            f"{len(sensor_data):,} ölçüm yüklendi."
+                        )
+
+                        show_measurement_selector(
+                            predictions,
+                            sensor_data,
+                            watch_um,
+                            replace_um,
+                        )
+
+                        valid = predictions.notna()
+
+                        results = sensor_data.loc[valid].copy()
+
+                        results["predicted_wear_um"] = (
+                            predictions.loc[valid].to_numpy()
+                        )
+
+                        results["status"] = results[
+                            "predicted_wear_um"
+                        ].apply(
+                            lambda x: STATUS[
+                                wear_status(x, watch_um, replace_um)
+                            ]["label"]
+                        )
+
+                        st.download_button(
+                            "Tahmin sonuçlarını CSV indir",
+                            data=results.to_csv(
+                                index=False
+                            ).encode("utf-8-sig"),
+                            file_name="tahmin_sonuclari.csv",
+                            mime="text/csv",
+                        )
+
+        except Exception as exc:
+            st.error(f"CSV işlenirken hata oluştu: {exc}")

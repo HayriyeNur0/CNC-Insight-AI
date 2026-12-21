@@ -6,3 +6,19 @@ __pycache__/
 .DS_Store
 # Ham veri GitHub'a yüklenmez (data klasörüne kendiniz koyarsınız)
 data/*.csv
+
+# E�itim ve deney dosyalar�
+/data/
+/models/
+/models_holdout/
+/reports/
+/reports_holdout/
+/reports_titanium/
+/reports_tum_veri/
+/scripts/
+/prepare_deploy.py
+/study*.py
+/test_quantile_c6.py
+
+# Yerel ortam
+.streamlit/secrets.toml

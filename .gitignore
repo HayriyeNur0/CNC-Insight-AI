@@ -1,0 +1,8 @@
+.venv/
+venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.DS_Store
+# Ham veri GitHub'a yüklenmez (data klasörüne kendiniz koyarsınız)
+data/*.csv

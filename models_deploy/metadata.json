@@ -1,0 +1,153 @@
+{
+  "created": "2026-12-20T01:07:44",
+  "n_rows": 5482,
+  "n_train_rows": 5482,
+  "window": 100,
+  "material_filter": "phm2010",
+  "materials": [
+    "phm2010"
+  ],
+  "experiments": [
+    "phm2010_c1",
+    "phm2010_c4"
+  ],
+  "source_wear_unit": "mm",
+  "wear_max_um": 234.7159485,
+  "default_watch_um": 141,
+  "default_replace_um": 200,
+  "feature_sets": {
+    "sensor": [
+      "force_z",
+      "vibration_x",
+      "vibration_y",
+      "material_phm2010"
+    ],
+    "window": [
+      "force_z_mean",
+      "force_z_std",
+      "force_z_rms",
+      "force_z_absmax",
+      "vibration_x_mean",
+      "vibration_x_std",
+      "vibration_x_rms",
+      "vibration_x_absmax",
+      "vibration_y_mean",
+      "vibration_y_std",
+      "vibration_y_rms",
+      "vibration_y_absmax",
+      "material_phm2010"
+    ],
+    "window_time": [
+      "force_z_mean",
+      "force_z_std",
+      "force_z_rms",
+      "force_z_absmax",
+      "vibration_x_mean",
+      "vibration_x_std",
+      "vibration_x_rms",
+      "vibration_x_absmax",
+      "vibration_y_mean",
+      "vibration_y_std",
+      "vibration_y_rms",
+      "vibration_y_absmax",
+      "material_phm2010",
+      "timestamp"
+    ]
+  },
+  "main_set": "window",
+  "best_model": {
+    "feature_set": "window",
+    "model": "gb"
+  },
+  "cv": [
+    {
+      "feature_set": "sensor",
+      "model": "rf",
+      "MAE": 25.76344473425069,
+      "RMSE": 34.583908591711314,
+      "R2": 0.24843081634178799,
+      "MAE_fold_ort": 25.76825819895251,
+      "RMSE_fold_ort": 33.44492079249562,
+      "R2_fold_ort": 0.16839351245338338
+    },
+    {
+      "feature_set": "sensor",
+      "model": "gb",
+      "MAE": 25.338540064176126,
+      "RMSE": 33.76301817709961,
+      "R2": 0.2836861631331903,
+      "MAE_fold_ort": 25.34285453394081,
+      "RMSE_fold_ort": 32.675092256884945,
+      "R2_fold_ort": 0.20624596869467313
+    },
+    {
+      "feature_set": "window",
+      "model": "rf",
+      "MAE": 18.738401891348698,
+      "RMSE": 22.416979316387355,
+      "R2": 0.6842269968535204,
+      "MAE_fold_ort": 18.743390010119125,
+      "RMSE_fold_ort": 21.59196160192303,
+      "R2_fold_ort": 0.6506321819031696
+    },
+    {
+      "feature_set": "window",
+      "model": "gb",
+      "MAE": 13.69490432802068,
+      "RMSE": 16.176900509372707,
+      "R2": 0.8355584944594825,
+      "MAE_fold_ort": 13.695928027369883,
+      "RMSE_fold_ort": 16.002835809114703,
+      "R2_fold_ort": 0.7973370106219632
+    },
+    {
+      "feature_set": "window_time",
+      "model": "rf",
+      "MAE": 15.23524071079862,
+      "RMSE": 19.093562172668577,
+      "R2": 0.770916012129489,
+      "MAE_fold_ort": 15.23860103507161,
+      "RMSE_fold_ort": 18.47308386334028,
+      "R2_fold_ort": 0.7395613036300438
+    },
+    {
+      "feature_set": "window_time",
+      "model": "gb",
+      "MAE": 13.993070570255068,
+      "RMSE": 18.427760210323882,
+      "R2": 0.7866140011913356,
+      "MAE_fold_ort": 13.994788466280374,
+      "RMSE_fold_ort": 17.98593473546656,
+      "R2_fold_ort": 0.7514732388822026
+    }
+  ],
+  "holdout_test": {
+    "selected_model": "gb",
+    "test_group": "phm2010_c6",
+    "test_rows": 2736,
+    "MAE_um": 15.867070368919313,
+    "RMSE_um": 19.726246610841955,
+    "R2": 0.8118969998174921,
+    "training_groups": [
+      "phm2010_c1",
+      "phm2010_c4"
+    ],
+    "features": [
+      "force_z_mean",
+      "force_z_std",
+      "force_z_rms",
+      "force_z_absmax",
+      "vibration_x_mean",
+      "vibration_x_std",
+      "vibration_x_rms",
+      "vibration_x_absmax",
+      "vibration_y_mean",
+      "vibration_y_std",
+      "vibration_y_rms",
+      "vibration_y_absmax",
+      "material_phm2010"
+    ],
+    "window": 100,
+    "note": "c6 bu son eğitim ve değerlendirme çalışmasında ayrılmıştır; önceki analizlerde görülmüş olabileceği için tamamen kör test değildir."
+  }
+}

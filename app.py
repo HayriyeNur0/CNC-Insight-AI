@@ -9,7 +9,7 @@ from toolwear import config as C
 from toolwear.data import add_material_feature, add_window_features
 from toolwear.predict import STATUS, load_artifacts, predict_wear, wear_status
 
-st.set_page_config(page_title="ToolWear AI", page_icon="🛠️", layout="centered")
+st.set_page_config(page_title="CNC Insight AI", page_icon="🛠️", layout="centered")
 st.markdown(
     """
     <style>
@@ -62,7 +62,7 @@ def demo_predictions(_model, _demo, exp: str, feature_set: str, model_key: str, 
 
 
 art = get_artifacts()
-st.title("ToolWear AI")
+st.title("CNC Insight AI")
 st.caption("Kuvvet ve titreşim ölçümlerinden CNC kesici takımın aşınmasını tahmin eder.")
 
 if art is None:
